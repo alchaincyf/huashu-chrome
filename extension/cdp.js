@@ -30,6 +30,8 @@ const PROTOCOL = '1.3';
 
 // tabId -> { timer, ready }
 const sessions = new Map();
+// In-flight work is not idle, including overlapping operations on the same tab.
+const activeOperations = new Map();
 
 // 弹窗是 L1 完全够不着的东西：alert 一弹，页面 JS 停摆，content script 的
 // sendMessage 永远不返回，整条链路卡死到超时。attach 状态下 CDP 仍然活着，
@@ -119,6 +121,8 @@ function touch(tabId) {
   const s = sessions.get(tabId);
   if (!s) return;
   if (s.timer) clearTimeout(s.timer);
+  s.timer = null;
+  if ((activeOperations.get(tabId) || 0) > 0) return;
   s.timer = setTimeout(() => detach(tabId), L2_IDLE_MS);
 }
 
@@ -178,10 +182,16 @@ function send(tabId, method, params = {}) {
 
 // 对外的统一入口：确保 attach 后执行 fn，并重置空闲计时
 export async function withL2(tabId, fn) {
-  await ensureAttached(tabId);
+  activeOperations.set(tabId, (activeOperations.get(tabId) || 0) + 1);
+  // Cancel an existing idle countdown before awaiting attachment or browser work.
+  touch(tabId);
   try {
+    await ensureAttached(tabId);
     return await fn((method, params) => send(tabId, method, params));
   } finally {
+    const remaining = (activeOperations.get(tabId) || 1) - 1;
+    if (remaining) activeOperations.set(tabId, remaining);
+    else activeOperations.delete(tabId);
     touch(tabId);
   }
 }
@@ -233,6 +243,26 @@ const VK = {
   Home: 36, End: 35, PageUp: 33, PageDown: 34,
 };
 
+// ASCII 标点码不是 Windows 虚拟键码：'#' 的 35 是 End，'!' 的 33 是 PageUp。
+// 给出真实物理键，text 仍保留调用方要输入的字符。
+const PRINT_KEYS = [
+  ['Digit1', 49, '1!'], ['Digit2', 50, '2@'], ['Digit3', 51, '3#'],
+  ['Digit4', 52, '4$'], ['Digit5', 53, '5%'], ['Digit6', 54, '6^'],
+  ['Digit7', 55, '7&'], ['Digit8', 56, '8*'], ['Digit9', 57, '9('], ['Digit0', 48, '0)'],
+  ['Semicolon', 186, ';:'], ['Equal', 187, '=+'], ['Comma', 188, ',<'],
+  ['Minus', 189, '-_'], ['Period', 190, '.>'], ['Slash', 191, '/?'],
+  ['Backquote', 192, '`~'], ['BracketLeft', 219, '[{'], ['Backslash', 220, '\\|'],
+  ['BracketRight', 221, ']}'], ['Quote', 222, "'\""],
+];
+
+function physicalKey(k) {
+  if (VK[k] !== undefined) return { vk: VK[k], code: k === ' ' ? 'Space' : k, shift: false };
+  if (/^[a-z]$/i.test(k)) return { vk: k.toUpperCase().charCodeAt(0), code: `Key${k.toUpperCase()}`, shift: false };
+  const item = PRINT_KEYS.find(([, , chars]) => chars.includes(k) && k.length === 1);
+  if (item) return { code: item[0], vk: item[1], shift: item[2].indexOf(k) === 1 };
+  return { vk: 0, code: k.length === 1 ? '' : k, shift: false };
+}
+
 // 真实按键。和 L1 的根本区别：这里**不需要 emulateDefault**——
 // 浏览器会自己移动焦点、提交表单、插入字符、关闭 <dialog>。
 // content.js 里那一整套「把浏览器该做的事手工补上」的代码，在这条路上是多余的。
@@ -240,18 +270,18 @@ export async function key(tabId, spec, { mods = [], repeat = 1 } = {}) {
   const parts = String(spec).split('+');
   const k = parts.pop() || '+';
   const allMods = [...parts, ...mods];
-  const modifiers = maskOf(allMods);
-  const vk = VK[k] ?? (k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0);
-  const printable = k.length === 1 && !modifiers;
+  const physical = physicalKey(k);
+  const modifiers = maskOf([...allMods, ...(physical.shift ? ['shift'] : [])]);
+  const printable = k.length === 1 && !maskOf(allMods);
 
   return withL2(tabId, async (cmd) => {
     for (let i = 0; i < Math.min(Math.max(repeat, 1), 50); i++) {
       const base = {
         modifiers,
         key: k,
-        code: k.length === 1 ? `Key${k.toUpperCase()}` : k,
-        windowsVirtualKeyCode: vk,
-        nativeVirtualKeyCode: vk,
+        code: physical.code,
+        windowsVirtualKeyCode: physical.vk,
+        nativeVirtualKeyCode: physical.vk,
       };
       // 可打印字符要用 keyDown+text 一起发，否则只有事件没有字符落进输入框
       await cmd('Input.dispatchKeyEvent', {

@@ -1311,7 +1311,8 @@ async function execL2(id, cmd, params, loc) {
     return `已在 [${label}] 输入${params.submit ? '并回车' : ''}（真实事件）`;
   }
   if (cmd === 'key') {
-    if (loc) { await cdp.click(id, loc.x, loc.y); await sleep(80); }
+    // 无目标按键只操作当前焦点；baseline 对象没有坐标，不能把它当成点击目标。
+    if (Number.isFinite(loc?.x) && Number.isFinite(loc?.y)) { await cdp.click(id, loc.x, loc.y); await sleep(80); }
     const specs = Array.isArray(params.key) ? params.key : [params.key];
     for (const s of specs) await cdp.key(id, s, { mods: params.mods || [], repeat: params.repeat || 1 });
     return `${specs.join(' → ')}（真实事件）`;
@@ -1742,7 +1743,10 @@ async function performCore(id, cmd, p, { blockSensitive = false } = {}, ctx) {
     }
   }
 
-  const l2ok = frameId === 0 && L2_CMDS.has(cmd) && hasTarget && !loc?.outside;
+  // key 的公开契约允许省略 ref，real:true 必须仍发真实按键。原来的 hasTarget
+  // 条件会静默忽略 real，使富文本编辑器的 DOM 光标与受控 selection 不同步。
+  const l2ok = frameId === 0 && L2_CMDS.has(cmd)
+    && (hasTarget ? !loc?.outside : cmd === 'key' && params.real === true);
   // 风控站点从 L2 起步。这里不能等「零证据」再升级——在这类站上 L1 恰恰是有效果的，
   // 那条升级路永远不会触发，而每一次 isTrusted:false 都在给验证码攒分。
   const riskyOrigin = l2ok && await prefersL2(before);
@@ -2237,14 +2241,16 @@ const HANDLERS = {
     // 复现的机会了。content.js 里也补了诊断信息，万一以后还能在别处摸到，
     // 报错会直接说清楚 base64 长什么样，不用再像这次一样从头盲猜。
     if (p.path && !p.dropSelector && !p.base64) {
+      // 选错/失效的目标不能通过改走字节投放来重试。只有 CDP 的传输失败才回落。
+      const t = (await toFrame(id, 'uploadTarget', p)).data;
       try {
-        const t = (await toFrame(id, 'uploadTarget', p)).data;
         if (t?.selector) {
           await cdp.setFileInput(id, t.selector, [p.path]);
           const kb = Math.round((p.bytes || 0) / 1024);
-          return { text: `已投入 ${p.name}（${kb >= 1024 ? (kb / 1024).toFixed(1) + 'MB' : kb + 'KB'}）到 ${t.accept ? 'accept="' + t.accept + '"' : ''} input` };
+          return { text: `已投入 ${p.name}（${kb >= 1024 ? (kb / 1024).toFixed(1) + 'MB' : kb + 'KB'}）到 ${t.target || 'file input'}。仅确认选文件，上传结果请回查页面。` };
         }
       } catch (e) {
+        if (e?.code === 'REF_NOT_FOUND') throw e;
         // CDP 不可用（调试器被占、页面是 chrome:// 之类）不算失败，回落到 base64
         if (!p.base64) return { needBytes: true, reason: String(e?.message || e) };
       }
