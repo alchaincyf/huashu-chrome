@@ -107,3 +107,18 @@ test('Ctrl+End与普通字母的既有语义保留', async () => {
   assert.equal(letter.params.code, 'KeyZ');
   assert.equal(letter.params.text, 'z');
 });
+
+test('普通 Enter 带回车文本，Ctrl+Enter 保持组合键语义', async () => {
+  const [down, up] = await dispatched('Enter');
+  assert.equal(down.params.type, 'keyDown');
+  assert.equal(down.params.key, 'Enter');
+  assert.equal(down.params.code, 'Enter');
+  assert.equal(down.params.text, '\r');
+  assert.equal(down.params.unmodifiedText, '\r');
+  assert.equal(up.params.type, 'keyUp');
+  assert.equal(up.params.text, undefined);
+  const [shortcut] = await dispatched('ctrl+Enter');
+  assert.equal(shortcut.params.type, 'rawKeyDown');
+  assert.equal(shortcut.params.modifiers, 2);
+  assert.equal(shortcut.params.text, undefined);
+});

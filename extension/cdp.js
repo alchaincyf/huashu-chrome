@@ -272,7 +272,10 @@ export async function key(tabId, spec, { mods = [], repeat = 1 } = {}) {
   const allMods = [...parts, ...mods];
   const physical = physicalKey(k);
   const modifiers = maskOf([...allMods, ...(physical.shift ? ['shift'] : [])]);
-  const printable = k.length === 1 && !maskOf(allMods);
+  const hasUserModifiers = maskOf(allMods) !== 0;
+  // Chromium needs the Return character on keyDown for plain Enter to run
+  // native defaults (implicit form submission or a textarea line break).
+  const text = hasUserModifiers ? '' : k === 'Enter' ? '\r' : k.length === 1 ? k : '';
 
   return withL2(tabId, async (cmd) => {
     for (let i = 0; i < Math.min(Math.max(repeat, 1), 50); i++) {
@@ -283,11 +286,11 @@ export async function key(tabId, spec, { mods = [], repeat = 1 } = {}) {
         windowsVirtualKeyCode: physical.vk,
         nativeVirtualKeyCode: physical.vk,
       };
-      // 可打印字符要用 keyDown+text 一起发，否则只有事件没有字符落进输入框
+      // 带文本的按键走 keyDown；其余键（含组合键）保持 rawKeyDown。
       await cmd('Input.dispatchKeyEvent', {
         ...base,
-        type: printable ? 'keyDown' : 'rawKeyDown',
-        ...(printable ? { text: k, unmodifiedText: k } : {}),
+        type: text ? 'keyDown' : 'rawKeyDown',
+        ...(text ? { text, unmodifiedText: text } : {}),
       });
       await cmd('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
     }
