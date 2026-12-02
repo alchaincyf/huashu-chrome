@@ -1724,14 +1724,41 @@
   // uploadTarget（大文件不经过桥，只把 selector 交出去）。抽出来是为了两条路
   // 永远挑中同一个 input——两边各写一份的话，小文件和大文件会投到不同的框里。
   function findFileInput(p) {
-    if (p.selector) return document.querySelector(p.selector);
-    return [...document.querySelectorAll('input[type=file]')].find((el) => {
+    const accepts = (el) => {
       const acc = el.getAttribute('accept') || '';
       return !acc || acc.split(',').some((a) => {
-        a = a.trim();
-        return a === '*/*' || (a.endsWith('/*') ? (p.type || '').startsWith(a.slice(0, -1)) : (a.startsWith('.') ? p.name.toLowerCase().endsWith(a) : a === p.type));
+        a = a.trim().toLowerCase();
+        const type = (p.type || '').toLowerCase();
+        return a === '*/*' || (a.endsWith('/*') ? type.startsWith(a.slice(0, -1)) : (a.startsWith('.') ? (p.name || '').toLowerCase().endsWith(a) : a === type));
       });
-    });
+    };
+    const enabled = (el) => !el.matches(':disabled') && !el.closest('[inert]');
+    // B站同时保留了隐藏的旧 BUploader 和实际的 BccUpload。旧入口会另走一套
+    // 分片初始化，实测同一 MP4 返回 CDN 400，而真正的入口可成功上传。
+    // 只在活动的新入口确实存在时区分它们；不影响旧版编辑页或其他网站。
+    const biliSelector = '.video-entrance .bcc-upload-wrapper > input[type=file]';
+    const biliInputs = /(^|\.)bilibili\.com$/i.test(location.hostname)
+      ? [...document.querySelectorAll(biliSelector)].filter(el => enabled(el) && accepts(el)
+        && isVisible(el.parentElement, getComputedStyle(el.parentElement), true))
+      : [];
+    if (p.selector) {
+      const input = document.querySelector(p.selector);
+      if (!input) throw fail('REF_NOT_FOUND', `上传目标不存在：${p.selector}。未投放文件，请先检查当前页面。`);
+      if (input.tagName !== 'INPUT') return input; // 保留显式指定拖放容器的用法
+      if (input.type !== 'file' || !enabled(input)) throw fail('NOT_INTERACTABLE', '上传目标不是可用的 file input，未投放文件。');
+      if (input.name === 'buploader' && biliInputs.length) {
+        throw fail('NOT_INTERACTABLE', `选中了B站隐藏的旧 BUploader；当前活动入口是 ${biliSelector}。请改用该 selector 或省略 selector，未投放文件。`);
+      }
+      return input;
+    }
+    if (biliInputs.length > 1) throw fail('NOT_INTERACTABLE', 'B站存在多个活动上传入口，请用 selector 指定；未投放文件。');
+    return biliInputs[0] || [...document.querySelectorAll('input[type=file]')].find(el => enabled(el) && accepts(el));
+  }
+
+  function fileInputHint(input) {
+    return [input.closest('.video-entrance .bcc-upload-wrapper') ? 'BccUpload' : '',
+      input.id ? `id=${input.id}` : '', input.name ? `name=${input.name}` : '',
+      input.getAttribute('accept') ? `accept=${input.getAttribute('accept')}` : ''].filter(Boolean).join(' ') || 'file input';
   }
 
   // 给 CDP 上传探路：找到目标 input，打一个一次性属性，把选择器交回去。
@@ -1743,7 +1770,7 @@
     if (!input || input.tagName !== 'INPUT') return { data: { drop: true } };
     const mark = 'hc' + Math.random().toString(36).slice(2, 10);
     input.setAttribute('data-hc-fi', mark);
-    return { data: { selector: `input[data-hc-fi="${mark}"]`, accept: input.getAttribute('accept') || '' } };
+    return { data: { selector: `input[data-hc-fi="${mark}"]`, accept: input.getAttribute('accept') || '', target: fileInputHint(input) } };
   }
 
   function doUpload(p) {
@@ -1784,7 +1811,7 @@
     input.files = dt.files;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    return { data: { text: `已投入 ${p.name}（${Math.round(bytes.length / 1024)}KB）到 ${input.getAttribute('accept') ? 'accept="' + input.getAttribute('accept') + '"' : ''} input` } };
+    return { data: { text: `已投入 ${p.name}（${Math.round(bytes.length / 1024)}KB）到 ${fileInputHint(input)}。仅确认选文件，上传结果请回查页面。` } };
   }
 
   // 拖放上传。要点是**整套事件都要发**：只发 drop 的话，很多实现在 dragover 里
