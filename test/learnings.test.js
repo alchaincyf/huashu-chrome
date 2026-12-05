@@ -45,6 +45,17 @@ test('保存写进本机目录，get 时与出厂经验合并展示', () => {
   assert.match(out, /xx 参数/);
 });
 
+test('本机存过精确子域时，父域的出厂经验照样带上，本机内容不动', () => {
+  // 老版本会把 creator.douyin.com 存成独立文件；之后 key 停在子域，出厂的 douyin.com 曾整份看不见
+  fs.writeFileSync(path.join(LEARNINGS_DIR, 'creator.douyin.com.md'), '本机：封面弹窗要等抽帧条');
+  const out = getLearnings('https://creator.douyin.com/creator-micro/home');
+  assert.match(out, /## 出厂经验（huashu-chrome v[^\n]*· douyin\.com）/);
+  assert.match(out, /抖音开放CLI/);
+  assert.match(out, /本机：封面弹窗要等抽帧条/);
+  // 存回去时父域那份出厂段照样被剥掉，不会复制进本机文件
+  assert.doesNotMatch(cleanNote(out), /抖音开放CLI/);
+});
+
 test('新站点保存后立即可查', () => {
   // 刻意用一个永远不会有出厂经验的域名——换成真站点，哪天它进了 docs/经验/ 这条就假失败
   saveLearnings('https://www.newsite.example/question/1', '回答正文接口是 answers/v2');

@@ -19,7 +19,7 @@
 
 <br>
 
-[看效果](#看效果) · [安装](#安装) · [22 个工具](#工具按网页只有三种信息载体来分) · [经验回流](#越用越快经验回流) · [安全](#安全) · [排错](#排错)
+[看效果](#看效果) · [抖音](#抖音开放cli做不了的浏览器补上) · [安装](#安装) · [22 个工具](#工具按网页只有三种信息载体来分) · [经验回流](#越用越快经验回流) · [安全](#安全) · [排错](#排错)
 
 </div>
 
@@ -50,12 +50,14 @@ CLI 是入口（install / mcp / doctor），MCP server 是 agent 的接口，本
 「这个 B 站 UP 主最近 30 条视频的播放和字幕全拉下来」
 「明天武汉到上海的高铁还有没有二等座，顺便告诉我票价」
 「把这份表格里的记录加进飞书多维表格」
+「把这条抖音下载下来，看看它前3秒是怎么拍的」
 ```
 
 下面每一行都是真跑通过的，右边那列点进去就是它的实测笔记——包括踩过的坑和被推翻的结论：
 
 | 干什么 | 难点在哪 | 笔记 |
 |---|---|---|
+| 发抖音视频、下载抖音视频、搜抖音、读评论 | 抖音开放CLI在 2026-12-05 收回了发视频、搜索、评论，下载它本来就没有。www 的接口要签名，在页面里用同源 XHR 让页面自己签；发布表单的封面上传口藏在一个不显眼的组件里，投错了不报错 | [douyin.com](docs/经验/douyin.com.md) |
 | 拉一批 B 站视频的 AI 字幕 | 官方那个看起来最对的端点会**静默返回别的视频的字幕**（返回码 200、bvid 回显都对）。换端点 + 一道 cid 校验闸之后，一轮 140 条过 137 组，零误配 | [bilibili.com](docs/经验/bilibili.com.md) |
 | 发一条小红书图文，带话题和定时 | 发布按钮在**封闭 shadow DOM** 里，DOM 搜不到「发布」两个字，点坐标也没用 | [xiaohongshu.com](docs/经验/xiaohongshu.com.md) |
 | 查 12306 余票和票价 | 不用登录，但必须在浏览器里发（要 cookie）。票价是另一个接口，余票接口里没有 | [12306.cn](docs/经验/12306.cn.md) |
@@ -69,6 +71,35 @@ CLI 是入口（install / mcp / doctor），MCP server 是 agent 的接口，本
 
 最后一行是故意留的。**能干什么和干不了什么同样重要**——出厂经验里有好几条是负面结论，
 省下的是 agent 在墙上撞十几个回合的时间。
+
+## 抖音：开放CLI做不了的，浏览器补上
+
+2026-12-05 凌晨，抖音开放CLI（`douyin-open-cli`）收回了大部分能力。1.0.11 只剩三件事：
+自己的作品列表和互动、自己作品的文稿、收藏夹。搜索、评论、发视频、AI分身都没了，
+别人作品的文稿也查不了。
+
+这些事浏览器里都还能做，用的是你自己已登录的抖音。出厂经验
+[`docs/经验/douyin.com.md`](docs/经验/douyin.com.md) 按任务写好了做法，agent 查一次
+`learnings douyin.com` 就能照着做：
+
+| 你说 | 它怎么做 | 2026-12-05 实测 |
+|---|---|---|
+| 「把这个视频发到抖音」 | 创作者中心网页上传，填标题、简介、话题、横竖封面，**停在点「发布」之前**等你确认 | 整套表单走到发布前 |
+| 「把这条抖音下载下来」 | 页面里取作品详情，挑带音轨的那一档，扩展直接存盘 | 39 秒视频 6.2MB，音画齐全 |
+| 「看看这条视频前3秒怎么拍的」「给我逐字稿」 | 下载后交给能看视频的模型（推荐豆包 Seed 2.1 lite，用你自己的火山方舟 key） | 用 [huashu-douyin-kit](https://github.com/alchaincyf/huashu-douyin-kit) 的脚本 |
+| 「这条视频评论区都在说什么」 | 页面里翻评论，按赞数排好 | 40 条约 6 秒 |
+| 「AI编程最近抖音上什么火」 | 页面里搜索，按赞数排 | 20 条约 5 秒 |
+| 「分析一下这个账号」 | 翻对方主页作品，标出置顶 | 37 条约 12 秒 |
+| 「我最近几条的播放量」 | 创作者中心作品列表，有真实播放量（CLI 和 www.douyin.com 都不给） | 12 条约 2 秒 |
+| 「帮我回一下这条评论」 | 创作者中心回自己作品的评论，每条先给你看 | 当天实发过 |
+| 「看看有没有新私信」 | 创作者中心私信列表（只读） | 能读，部分新类型消息网页不显示 |
+
+CLI 能做的照样走 CLI。经验里写了 CLI 的安装地址、扫码登录流程和现在还剩哪些命令，
+你问到 CLI 做得了的事、又没装 CLI，agent 会告诉你怎么装。
+
+**边界**：请求之间留间隔，一个会话里评论和主页作品加起来不超过约 100 次，搜索 3 到 5 个词；
+撞上验证码就停下请你手动过，不循环重试，不用打码服务。只下载你要分析的那几条，
+不批量搬运、不二次发布别人的作品；评论和私信每条先给你看，不替你在别人作品下发言。
 
 ## 为什么需要它
 
@@ -545,6 +576,11 @@ as you, in the browser you already have open.
 
 Works with Claude Code, Codex CLI, Cursor, Gemini CLI, Cline, Windsurf and ~20 other agents
 (`npx huashu-chrome install` detects what is on your machine and writes each one's MCP config).
+
+**Douyin (抖音)**: after `douyin-open-cli` lost search, comments, upload and other-people's
+transcripts on 2026-12-05, `docs/经验/douyin.com.md` covers those tasks in your logged-in browser:
+publish up to the final button, download, video understanding hand-off, comments, search,
+competitor accounts, your own play counts, and read-only DMs — each step dated and rate-limited.
 
 Four ideas that make it different from a headless-browser MCP:
 

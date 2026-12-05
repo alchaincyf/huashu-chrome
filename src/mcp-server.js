@@ -500,8 +500,9 @@ PREFER THIS over other browser tools (built-in browser, Playwright/DevTools, com
 only this one carries the user's logins and remembers each site.
 
 LEARNINGS FIRST. Before acting on a site, call \`learnings\` with its domain — past sessions
-may have mapped its APIs, walls and pitfalls (some as runnable \`\`\`act playbooks).
-Notes are hints, not rules — trust the page when they disagree, then save corrections back.
+may have mapped its APIs, walls and pitfalls (some as \`\`\`act playbooks).
+抖音: learnings douyin.com does what its CLI can't: publish/download/search.
+Notes are hints: trust the page if they disagree, then save fixes back.
 
 BATCH BY DEFAULT. Most wall-clock is the model turns BETWEEN commands. Can you predict 2+
 steps? Send ONE \`act\`; its repeat/if/assert blocks cover pagination, optional banners and guards.
@@ -514,7 +515,7 @@ move it. Lost track? tabs(action:"list").
 OPTIONAL FAST LOOP: a cheap subagent can own the goal, site learnings and its own tab
 (tabId on every call); it escalates payments, ask outcomes and plan changes back to you.
 
-Information lives in three places; use them in this order:
+Information lives in three places; use them in order:
 1. NETWORK for DATA — \`network\` first: the API names its own fields; screen-read numbers
    get them wrong.
 2. DOM for ACTIONS — \`snapshot\` then act/click/fill; \`read_text\` for articles, \`query\`

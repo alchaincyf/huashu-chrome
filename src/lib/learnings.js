@@ -174,7 +174,12 @@ export function getLearnings(domain) {
       : '经验库是空的。做完任务学到非显而易见的规律时，用 {domain, save} 存下来。';
   }
   const key = resolveKey(domain);
-  const seed = readIf(SEED_DIR, key);
+  // 本机存过精确子域（老版本留下的 creator.douyin.com）时 key 停在子域上，
+  // 父域那份出厂经验（douyin.com）就整份看不见了。出厂经验按父域补上，本机的不动。
+  const labels = key.split('.');
+  const parent = readIf(SEED_DIR, key) ? null
+    : labels.slice(1, -1).map((_, i) => labels.slice(i + 1).join('.')).find((k) => readIf(SEED_DIR, k));
+  const seed = readIf(SEED_DIR, key) || (parent && readIf(SEED_DIR, parent));
   const local = readIf(LEARNINGS_DIR, key);
   if (!seed && !local) {
     const all = [...new Set([...mdFiles(SEED_DIR), ...mdFiles(LEARNINGS_DIR)])].sort();
@@ -192,7 +197,7 @@ export function getLearnings(domain) {
   if (names.length) parts.push(`[可直接运行的剧本：${names.map((x) => `「${x}」`).join('、')}——见下文 \`\`\`act 块]`);
   const drafts = readDrafts(key);
   if (drafts.length) parts.push(draftsNote(key, drafts));
-  if (seed) parts.push(`## 出厂经验（huashu-chrome v${VERSION}）\n\n${seed}`);
+  if (seed) parts.push(`## 出厂经验（huashu-chrome v${VERSION}${parent ? ` · ${parent}` : ''}）\n\n${seed}`);
   if (local) parts.push(`## 本机经验\n\n${local}`);
   // 有剧本才多说一句——没有就零噪音（经验不阻塞，也不添乱）
   const n = countPlaybooks(parts.join('\n'));
