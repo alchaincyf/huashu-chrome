@@ -44,6 +44,9 @@
 - **登录掉了**：creator 的 `work_list` 返回 `status_code=8`，或页面跳到扫码页。用 `ask` 请用户扫码，`until:{urlContains:"creator-micro"}`。
 - **落盘**：页面里往 127.0.0.1 POST 结果落盘不稳：2026-10-21 在 creator 页成功过，10-30 和 11-01 两次一直挂起，原因没查清。已验证的替代： `URL.createObjectURL(new Blob([json]))` 拿 blob 链接，再 `fetch` 工具 `binary:true, via:"page", savePath` 写盘。
 
+- 后台标签页截图前先等图：评论头像（`.comment-item-avatar img`）和封面是懒加载，没等到 `img.complete` 就截会是一排灰占位；视频区要先 `video.currentTime=3` 才有画面，否则是黑屏。（2026-12-06 实测，视频页与评论区）
+- 高赞评论不一定在前两页：接口默认排序下，一条 5162 赞的评论排在第 40 条之后。要「赞最高的几条」至少翻到 100 条再排序。（2026-12-06 一次观察）
+
 ## 页面助手（www.douyin.com）
 
 在任一已登录的 www.douyin.com 页面里整段 `eval` 一次，之后 `await __dy.detail(...)` 这样调。返回精简 JSON；`{blocked:true}` 是撞上验证码，`{throttled:true}` 是搜索被限流。2026-12-05 整段实测通过。
