@@ -2,7 +2,7 @@
 
 2026-12-05 起，抖音开放CLI收回了大部分能力：搜索、评论、发视频、看别人作品的文稿都做不了了；下载视频、翻别人主页、私信，CLI 本来就没有。这一页把这些事在用户自己已登录的浏览器里补上，按任务组织，每节写清怎么做、实测日期和边界。页面和接口会改版，与现场不符时以现场为准。
 
-| 要做的事 | 抖音开放CLI（1.0.11，2026-12-05） | 浏览器（本页） |
+| 要做的事 | 抖音开放CLI（1.0.12，2026-12-06） | 浏览器（本页） |
 |---|---|---|
 | 自己的作品列表＋点赞评论收藏分享 | ✅ `video list` | 也行，还多一个真实播放量（§4） |
 | 自己作品的文稿 | ✅ `video text` | — |
@@ -15,13 +15,13 @@
 | 搜索视频、找人 | ❌ 已删 | §6 |
 | 对标账号的主页作品 | ❌ 没有 | §7 |
 | 私信 | ❌ 没有 | §8 |
-| AI分身 | ⚠️ 命令还在，接口报「该能力API已下线」 | 无 |
+| AI分身 | ❌ 已删（1.0.11 命令还在但接口报「该能力API已下线」，1.0.12 把 `avatar`、`high-code-avatar` 两组 17 条命令整个删了） | 抖音自带的分身没有；回自己作品的评论见 §5 |
 
-分工：CLI 能做的走 CLI（官方授权接口，也不占浏览器这边的请求预算），做不了的走浏览器。用户只要表里 CLI 那三件事又没装 CLI，可以引导安装（§0）；其余直接用浏览器，不必先装 CLI。
+分工：CLI 能做的走 CLI（抖音自己开放的授权接口，也不占浏览器这边的请求预算），做不了的走浏览器。用户只要表里 CLI 那三件事又没装 CLI，可以引导安装（§0）；其余直接用浏览器，不必先装 CLI。
 
 ## 0. 抖音开放CLI：安装、登录、现状
 
-- 安装指南只认官方地址：https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md 。macOS／Linux：
+- 安装指南只认抖音开放平台的这个地址：https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md 。macOS／Linux：
   ```sh
   tmp_dir="$(mktemp -d)"
   curl --fail --location --proto '=https' --proto-redir '=https' \
@@ -32,7 +32,7 @@
   Windows 用指南里的 `install.ps1`。装完 CLI 在 `~/.local/bin/douyin-open-cli`，自带 Skill 在 `~/.agents/skills/douyin-open-cli/`，参数细节查它。
 - 扫码登录（agent 用非阻塞流程）：`douyin-open-cli auth login --begin` 返回二维码图片路径，**把图直接展示给用户**，等他说扫完再 `auth login --complete`，最后 `auth status` 里 `logged_in=true` 才算成功。二维码约 10 分钟过期。登录有效期：抖音开放平台的发布文章说一次扫码有效 1 天，还没有到期实测；约 6 小时一次的票据到期会自动续（2026-12-04 实测）。**`auth status` 显示 `credential_status: expired`、`logged_in: false` 时，业务命令可能照样能跑**（2026-12-05 一次观察：此时 `video list` 成功），先实际调一次命令，报 `AUTH_REQUIRED` 再请用户重扫。
 - 使用前告诉用户：一次授权会拿到当前版本的全部默认权限，CLI 内置的设备 SDK 会上报指标。撤销授权在抖音「设置—授权管理」。
-- CLI 会自己升级，能力会变（2026-12-05 一夜从 1.0.10 升到 1.0.11，又少了一批命令）。报 `unknown command` 或「该能力API已下线」时，先 `douyin-open-cli --version`、`douyin-open-cli <组> --help` 核现状，再回到上表。命令还在不代表服务端还开着。
+- CLI 会自己升级，能力会变（2026-12-05 一夜从 1.0.10 升到 1.0.11，又少了一批命令；12-06 的 1.0.12 再删掉 AI分身，业务命令只剩 `video list`、`video text`、`video parse`、`user favorites` 四条）。报 `unknown command` 或「该能力API已下线」时，先 `douyin-open-cli --version`、`douyin-open-cli <组> --help` 核现状，再回到上表。命令还在不代表服务端还开着。
 
 ## 通用：签名、限流、验证码、后台标签页
 
@@ -149,7 +149,7 @@ CLI 不能发了；它在的时候，单次上传请求 120 秒超时写死，�
 1. **传视频**：`upload` 工具 `selector:"input[type=file]"`（页面上只有一个，不会弹系统文件框）。2026-12-05 一个 1MB 的测试片约 2 秒后跳到 `/creator-micro/content/publish?enter_from=publish_page`。表单出来不等于视频传完，大文件要等上传进度走完再发布。
 2. **标题**：`input[placeholder*="标题"]`，原生 value setter 加 `input` 事件，计数器会跟着变（2026-12-05 实测）。上限 30 字，英文字母也按 1 字算。
 3. **简介**：`.zone-container.editor-kit-container`。空框时 focus 后派发一次 `ClipboardEvent('paste')`，`clipboardData` 里放 text/plain，多段换行能保留（2026-12-05 实测）。替换已有内容：真实点击编辑器 → 真实 `Meta+a`（Windows 用 Ctrl）→ 真实 `Backspace` → 回读为空 → 再 paste。`selectAllChildren` 加 `insertText` 会让编辑器内部模型失步，出现文字重复。
-4. **话题**：paste 进去的 `#xxx` 只是纯文本，不生效。每个话题：真实点击「#添加话题」→ 确认光标前一个字符是 `#` → `execCommand('insertText', 关键词)` → 每 300ms 找一次联想项，最多 6 秒：取文本精确匹配 `^#关键词\s*[\d.]+[亿万]?$` 的**最小**一个 `[class*=tag-hash]` 元素，点它。验收看简介 DOM 里话题在 `[data-mention]` 里、蓝底。流程在 2026-10 到 12 月多次实发里用过。2026-12-02 一次观察：第 6 个话题选不成实体，按 5 个以内排。2026-10-30 一次观察：有的话题会被识别成官方活动（`data-mention="activity"`），发布后照样带 hashtag_id。
+4. **话题**：paste 进去的 `#xxx` 只是纯文本，不生效。每个话题：真实点击「#添加话题」→ 确认光标前一个字符是 `#` → `execCommand('insertText', 关键词)` → 每 300ms 找一次联想项，最多 6 秒：取文本精确匹配 `^#关键词\s*[\d.]+[亿万]?$` 的**最小**一个 `[class*=tag-hash]` 元素，点它。验收看简介 DOM 里话题在 `[data-mention]` 里、蓝底。流程在 2026-10 到 12 月多次实发里用过。2026-12-02 一次观察：第 6 个话题选不成实体，按 5 个以内排。2026-10-30 一次观察：有的话题会被识别成平台活动（`data-mention="activity"`），发布后照样带 hashtag_id。
 5. **封面（必填）**：点竖封面「选择封面」（取元素中心坐标真实点击）打开弹窗。上传口是 `.semi-upload` 里文字含「点击上传文件或拖拽文件到这里」的那个 `input.semi-upload-hidden-input`（在「上传封面」方块下；2026-12-05 只有它一个命中）；弹窗里另一个 `.semi-upload` 是「生成参考图」，投错了封面不会变。先给它打个 data 标记再 `upload(selector)`，然后 JS `click()` 弹窗里的「完成」。横封面会自动同步竖封面；要用自己的 4:3 图，弹窗里点「设置横封面」再投一次。等表单上「封面检测」走完。（2026-12-05 实测：JS 点「完成」生效，横封面已同步）
 6. **其他**：「自主声明」是单选（内容由AI生成／个人观点／含营销推广信息……），AI生成和营销推广只能二选一，商单先问用户。定时发布的可选范围以表单提示为准（2026-10-15 页面写的是「2 小时后及 14 天内」，此前一天曾设成过不到 2 小时的），输入框按**浏览器本地时区**解释，本机不在北京时间要换算（2026-10-31、12-02）。2026-10-14 发布页全文没找到「原创」二字，没有原创声明入口。2026-12-02 一个「0元入驻」账号要先缴创作者保证金，网页端才能挂购物车（手机端从橱窗能挂）；缴费交给用户本人。
 7. **给用户看的清单**：文件名和时长、标题、简介全文、话题是否都变蓝、横竖封面、自主声明、可见范围、定时时间。用户说发，才真实点击「发布」（请求 `POST /web/api/media/aweme/create_v2/`），页面跳到 `content/manage`。
@@ -161,7 +161,7 @@ CLI 不能发了；它在的时候，单次上传请求 120 秒超时写死，�
 ## 2. 下载视频
 
 1. `__dy.detail('<作品ID>')` 拿 `play_url`。它选的是 URL 里不含 `media-video-` 的那一档，是带音轨的合流 mp4。
-2. `fetch` 工具：`url: play_url, binary: true, savePath: "<绝对路径>.mp4"`，走默认的扩展通道。2026-12-05 实测一条 39 秒的视频 6.2MB，一次存好，ffprobe 有 h264＋aac。**别加 `via:"page"`**：CDN 是跨域的，页面通道直接报 `Failed to fetch`。
+2. `fetch` 工具：`url: play_url, binary: true, savePath: "<绝对路径>.mp4"`，走默认的扩展通道。2026-12-05 实测一条 39 秒的视频 6.2MB，一次存好，ffprobe 有 h264＋aac。**别加 `via:"page"`**：CDN 是跨域的，页面通道直接报 `Failed to fetch`。同一天另一次下载（同一条视频、另一个 CDN 节点）扩展通道 32 秒超时、文件没落地：超时后先看文件在不在，不在就别重试同一调用，改走下面的 curl。
 3. 不用浏览器也行：`curl -L -e https://www.douyin.com/ -o out.mp4 "<play_url>"`。
 4. `play_url` 带时效，拿到尽快下。下载失败、文件只有几 KB，回页面重新取一次 detail。
 5. 只拿到纯视频流（URL 带 `media-video-hvc1/avc1`）时，音频在 `video.bit_rate_audio[0].audio_meta.url_list.main_url`，用 `ffmpeg -c copy` 合并。图文作品没有视频，图在 `images`。

@@ -4,6 +4,7 @@
 //   bridge   桥 daemon。正常不用手动跑，mcp 会自己拉起。
 //   doctor   诊断：这类产品的头号支持成本就是「连不上」，把排查做成一条命令。
 //   extension  打印扩展路径和加载步骤
+//   douyin   抖音专页：能对 agent 说什么、CLI 还剩什么
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -122,6 +123,12 @@ switch (cmd) {
     break;
   }
 
+  case 'douyin':
+    // 抖音专页：把「能对 agent 说什么」摆给人看。做法本身在出厂经验 docs/经验/douyin.com.md，
+    // agent 走 learnings douyin.com 读；这里不重复步骤，免得两处分叉。
+    printDouyin();
+    break;
+
   default:
     console.log(`huashu-chrome — 让任何 AI agent 操控你自己的 Chrome
 
@@ -129,12 +136,41 @@ switch (cmd) {
   huashu-chrome mcp            启动 MCP server（agent 配置里填这条，install 会自动写）
   huashu-chrome doctor         诊断连接问题
   huashu-chrome extension      打印扩展加载步骤
+  huashu-chrome douyin         抖音能做什么：下载、看懂、评论、搜索、对标、数据、发布
   huashu-chrome audit [-n 30]  看最近的浏览器操作记录
   huashu-chrome audit --stats [--days 7]   真实 agent 的用法统计：回合数、哪类调用最多、在哪儿浪费
   huashu-chrome bridge --foreground   前台跑桥（调试用）
   huashu-chrome install --dry-run     只看会改哪些配置，不写
 
 配置目录 ${HOME}`);
+}
+
+function printDouyin() {
+  const note = path.join(ROOT, 'docs', '经验', 'douyin.com.md');
+  if (has('--note')) { console.log(fs.readFileSync(note, 'utf8')); return; }
+  console.log(`huashu-chrome × 抖音 — 网页版抖音上你能手动做的事，交给你的 AI 去做
+
+用的是你自己 Chrome 里已经登录的抖音，不用另外扫码授权。
+在 Chrome 里登录 www.douyin.com 和 creator.douyin.com，然后直接对 AI 说：
+
+  下载     「把这条抖音下载下来」＋分享链接
+  看懂     「看看它前3秒是怎么拍的」「给我逐字稿」   要你自己的火山方舟 key
+  评论     「这条视频评论区都在说什么」
+  搜索     「AI编程最近抖音上什么火」
+  对标     「分析一下这个账号」＋主页链接
+  数据     「我最近几条抖音的播放量」               真实播放量、完播率、2秒跳出率
+  发布     「把这个视频准备好发抖音，先别发」        停在点「发布」之前等你确认
+  回评论   「帮我回一下这条评论」                   每条先给你看
+  私信     「看看有没有新私信」                     只读
+
+抖音开放CLI（douyin-open-cli 1.0.12，2026-12-06 实测）还剩三件事：
+自己的作品列表和互动数、自己作品的文稿、收藏夹。这三件走 CLI，其余走上面这些。
+
+边界：只下载你要分析的那几条，不批量搬运；不去别人作品下批量评论；
+请求之间留间隔，搜索一次 3 到 5 个词；撞上验证码会停下来交给你点。
+
+完整做法（给 AI 读的出厂经验）：huashu-chrome douyin --note
+`);
 }
 
 async function doctor() {

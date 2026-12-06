@@ -74,11 +74,12 @@ CLI 是入口（install / mcp / doctor），MCP server 是 agent 的接口，本
 
 ## 抖音：开放CLI做不了的，浏览器补上
 
-2026-12-05 凌晨，抖音开放CLI（`douyin-open-cli`）收回了大部分能力。1.0.11 只剩三件事：
-自己的作品列表和互动、自己作品的文稿、收藏夹。搜索、评论、发视频、AI分身都没了，
-别人作品的文稿也查不了。
+2026-12-05 凌晨，抖音开放CLI（`douyin-open-cli`）收回了大部分能力，12-06 的 1.0.12 又删掉了
+AI分身的全部命令。现在只剩三件事：自己的作品列表和互动、自己作品的文稿、收藏夹。
+搜索、评论、发视频、AI分身都没了，别人作品的文稿也查不了。
 
-这些事浏览器里都还能做，用的是你自己已登录的抖音。出厂经验
+这些事浏览器里都还能做，用的是你自己已登录的抖音，不用另外扫码授权。终端里跑
+`huashu-chrome douyin` 能看到完整清单。出厂经验
 [`docs/经验/douyin.com.md`](docs/经验/douyin.com.md) 按任务写好了做法，agent 查一次
 `learnings douyin.com` 就能照着做：
 
@@ -122,6 +123,14 @@ CLI 能做的照样走 CLI。经验里写了 CLI 的安装地址、扫码登录�
 它的问题是只给 Anthropic 自家客户端用。
 
 ## 安装
+
+最省事的装法：把下面这句话发给你的 AI，它会一步步装好，需要你动手的地方（在 Chrome 里点一下
+「添加至 Chrome」、装完重启一次 AI）它会告诉你。
+
+> 帮我安装 huashu-chrome，照这份指南做：https://github.com/alchaincyf/huashu-chrome/blob/master/INSTALL-FOR-AGENTS.md
+
+huashu-chrome 不是 skill，它是一个本地 MCP 服务加一个 Chrome 扩展，所以比装 skill 多这两下。
+想自己装：
 
 ```bash
 npx huashu-chrome install

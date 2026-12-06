@@ -501,7 +501,7 @@ only this one carries the user's logins and remembers each site.
 
 LEARNINGS FIRST. Before acting on a site, call \`learnings\` with its domain — past sessions
 may have mapped its APIs, walls and pitfalls (some as \`\`\`act playbooks).
-抖音: learnings douyin.com does what its CLI can't: publish/download/search.
+抖音/Douyin (下载视频, 评论, 搜索, 对标账号, 播放量, 发布): learnings douyin.com first.
 Notes are hints: trust the page if they disagree, then save fixes back.
 
 BATCH BY DEFAULT. Most wall-clock is the model turns BETWEEN commands. Can you predict 2+
