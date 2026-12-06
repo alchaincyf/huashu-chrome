@@ -21,7 +21,7 @@
     { "name": "Cline (VS Code)", "client": "cline", "kind": "json", "paths": ["$APPDATA/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"] },
     { "name": "Roo Code", "client": "roo", "kind": "json", "paths": ["$APPDATA/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"] },
 
-    { "name": "WorkBuddy", "client": "workbuddy", "kind": "json", "paths": ["~/.workbuddy/.mcp.json"] },
+    { "name": "WorkBuddy", "client": "workbuddy", "kind": "json", "paths": ["~/.workbuddy/mcp.json", "~/.workbuddy/.mcp.json"] },
     { "name": "CodeBuddy", "client": "codebuddy", "kind": "json", "paths": ["~/.codebuddy/mcp.json"] },
     { "name": "Kimi Code", "client": "kimi-code", "kind": "json", "paths": ["~/.kimi-code/mcp.json"] },
     { "name": "通义灵码 Lingma", "client": "lingma", "kind": "json", "paths": ["~/.lingma/lingma_mcp.json", "~/.lingma/extension/local/mcp.json"] },
