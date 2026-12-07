@@ -46,10 +46,14 @@
 
 - 后台标签页截图前先等图：评论头像（`.comment-item-avatar img`）和封面是懒加载，没等到 `img.complete` 就截会是一排灰占位；视频区要先 `video.currentTime=3` 才有画面，否则是黑屏。（2026-12-06 实测，视频页与评论区）
 - 高赞评论不一定在前两页：接口默认排序下，一条 5162 赞的评论排在第 40 条之后。要「赞最高的几条」至少翻到 100 条再排序。（2026-12-06 一次观察）
+- 页面助手要等页面初始化完再调：视频页 `wait idle` 一过就注入助手、马上调 `__dy.comments`，评论接口返回 200 但 `responseText` 是空串，助手把它报成 `{blocked:true}`；同一时刻 `__dy.detail` 正常。等页面出现「全部评论」再调，同样的请求被页面自动补上签名参数（`verifyFp` 等），正常返回约 95KB。（2026-12-07 前后两次对照；推测是签名层还没挂上，没有进一步确认）
+- 隐藏的 verifycenter iframe 不等于撞上验证码：视频页上常驻一个 `display:none`、宽高为 0 的 `rmc-nocaptcha` iframe。判断时看它是否可见、有没有「依次点击文字」浮层，别只看 iframe 在不在。（2026-12-07）
+- 核对页面发了哪些请求用 `network` 工具：页面待久了 `performance.getEntriesByType('resource')` 会停在 250 条（缓冲区满），之后的请求查不到。（2026-12-07）
+- 刷新视频页先核地址：`network` 加 `reload:true` 刷新 `www.douyin.com/video/<作品ID>`，一次落到了 `/jingxuan?modal_id=<另一条作品ID>`，读到的是别的视频。刷新后先看 URL，不对就重新 `navigate`。（2026-12-07 一次观察）
 
 ## 页面助手（www.douyin.com）
 
-在任一已登录的 www.douyin.com 页面里整段 `eval` 一次，之后 `await __dy.detail(...)` 这样调。返回精简 JSON；`{blocked:true}` 是撞上验证码，`{throttled:true}` 是搜索被限流。2026-12-05 整段实测通过。
+在任一已登录的 www.douyin.com 页面里整段 `eval` 一次，之后 `await __dy.detail(...)` 这样调。返回精简 JSON；`{blocked:true}` 是撞上验证码（页面还没初始化完时也会出现，见上一节），`{throttled:true}` 是搜索被限流。2026-12-05 整段实测通过。
 
 ```js
 (() => {
@@ -195,6 +199,8 @@ CLI 不能发了；它在的时候，单次上传请求 120 秒超时写死，�
   - `status.private_status=1` 是仅自己可见；`aweme_type=43` 是文章。
 - 单条作品详情页 `/creator-micro/work-management/work-detail/<作品ID>`：总览有完播率、2秒跳出率；「流量分析」有 5 秒完播率、平均播放时长、流量来源，`read_text` 读。（2026-10-21）
 - 逐秒留存：`/janus/douyin/creator/data/realtime/analysis/data_center?user_id=&item_id=<作品ID>&analysis_type=1`，`analysis_trend.current_item` 是 `{key:"00:05", value:留存比例}`；`analysis_type=7` 是每秒离开占比。2秒跳出率 = 1 − 第2秒留存。（2026-10-21）
+  - 采样间隔不一定是 1 秒：一条 3 分 32 秒的作品返回 107 个点，`key` 是 `00:00`、`00:02`、`00:04`……每 2 秒一个，对齐时间轴前先看间隔。（2026-12-07）
+  - 同一返回里还有 `analysis_trend.similar_author`：格式和点数与 `current_item` 相同，按名字看是同类作者的留存曲线，可以直接叠在一起对比。顶层 `valley_list` 形如 `{"<类型>": [{start:"2", end:"4"}]}`，start／end 是秒数（字符串），标出流失低谷；`valley_related_items` 与它同键，内容没细看。（2026-12-07）
 - 观众画像：详情页切「观众分析」，页面会发 `/janus/douyin/creator/data/fans/item/portrait?...&item_id=` 和 `/fans/item/others?...&item_id=`，从 performance 取 URL 原样 fetch。性别年龄在页面上是图表，只能走接口。`others` 里的 `audience_prefer_similar_authors` 是「观众还看谁」。（2026-10-30）
 - 封面点击率：数据中心 → 投稿作品 →「投稿列表」，接口 `POST /dp/douyin/v1/creator/item/item_summary`。很多作品显示「-」，小样本会出 100%，只当参考。（2026-10-21）
 - 账号总览：`/web/api/media/user/info/` 的 `follower_count`、`total_favorited`、`aweme_count`。
