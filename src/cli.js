@@ -401,8 +401,8 @@ function printExtension() {
 function revealExtensionDir() {
   const dir = path.join(ROOT, 'extension');
   try {
-    if (process.platform === 'darwin') spawn('open', ['-R', dir], { detached: true, stdio: 'ignore' }).unref();
-    else if (process.platform === 'win32') spawn('explorer', ['/select,' + dir], { detached: true, stdio: 'ignore' }).unref();
-    else spawn('xdg-open', [path.dirname(dir)], { detached: true, stdio: 'ignore' }).unref();
+    if (process.platform === 'darwin') spawn('open', ['-R', dir], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    else if (process.platform === 'win32') spawn('explorer', ['/select,' + dir], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    else spawn('xdg-open', [path.dirname(dir)], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
   } catch { /* 打不开就算了，路径已经印在上面 */ }
 }
