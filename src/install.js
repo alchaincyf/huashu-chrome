@@ -312,8 +312,8 @@ function writeGuide(rows = []) {
 // 各平台打开浏览器的方式不同；失败不抛错，路径已经打印给用户了
 function openInBrowser(target) {
   try {
-    if (WIN) spawn('cmd', ['/c', 'start', '', target], { detached: true, stdio: 'ignore' }).unref();
-    else if (MAC) spawn('open', [target], { detached: true, stdio: 'ignore' }).unref();
-    else spawn('xdg-open', [target], { detached: true, stdio: 'ignore' }).unref();
+    if (WIN) spawn('cmd', ['/c', 'start', '', target], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    else if (MAC) spawn('open', [target], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    else spawn('xdg-open', [target], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
   } catch { /* 打不开就算了，上面已经把路径打出来了 */ }
 }
