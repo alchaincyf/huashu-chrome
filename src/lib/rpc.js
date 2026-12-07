@@ -183,15 +183,21 @@ export function tryStartBridge() {
     if (age > 30000) { try { fs.unlinkSync(LOCK_FILE); } catch {} } // 上次崩在这儿留下的死锁
     return false;
   }
+  let out;
   try {
-    const out = fs.openSync(LOG_FILE, 'a');
+    out = fs.openSync(LOG_FILE, 'a');
     const child = spawn(process.execPath, [CLI, 'bridge'], {
       detached: true,
       stdio: ['ignore', out, out],
     });
+    // spawn 失败（EAGAIN / EMFILE）是异步 'error' 事件，没人接就会让 MCP server 崩掉；
+    // 桥没起来 connect() 会在超时后给出「连不上桥」的报错。
+    child.on('error', () => {});
     child.unref();
     return true;
   } finally {
+    // 子进程已经拿到自己的那份 fd，父进程这份不关就是每次拉桥漏一个。
+    if (out !== undefined) fs.closeSync(out);
     fs.closeSync(fd);
     setTimeout(() => { try { fs.unlinkSync(LOCK_FILE); } catch {} }, 3000).unref?.();
   }
