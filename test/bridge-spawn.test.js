@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 const RPC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'lib', 'rpc.js');
 const posix = process.platform !== 'win32';
+// 起得来但立刻退出的程序。不能用 env：cli.js 带 shebang 且可执行，
+// env 会把它当程序跑起来，真的拉起一个桥去抢 8899 端口。
+const TRUE = ['/usr/bin/true', '/bin/true'].find((p) => fs.existsSync(p));
 
 function run(execPath) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huashu-spawn-'));
@@ -39,8 +42,8 @@ test('tryStartBridge：spawn 失败时进程不崩', { skip: !posix }, () => {
   assert.equal(r.status, 0, r.stderr);
 });
 
-test('tryStartBridge：不给父进程留日志 fd', { skip: !posix }, () => {
-  const r = run('/usr/bin/env'); // 起得来但立刻退出，不会真的拉桥
+test('tryStartBridge：不给父进程留日志 fd', { skip: !posix || !TRUE }, () => {
+  const r = run(TRUE);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).leaked, 0);
 });
