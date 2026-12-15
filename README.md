@@ -171,7 +171,7 @@ npx huashu-chrome install
 
 Windows若无法解析`npx`，可按本机安装方式改用`npx.cmd`。这是手动配置说明，不表示`install`已支持OpenCode自动安装。
 
-**Antigravity 桌面端手动配置（插件方式）**：Antigravity 桌面端通过 `~/.gemini/config/plugins/` 目录加载本地 MCP 插件，不直接读取散装 `mcp_config.json`。在 `~/.gemini/config/plugins/huashu-chrome/` 下新建两个文件即可：
+**Antigravity 桌面端手动配置（插件方式）**：写在旧路径`~/.gemini/antigravity/mcp_config.json`里，桌面端不会显示。官方文档给的全局配置是`~/.gemini/config/mcp_config.json`，可用`agy mcp add huashu-chrome -- npx -y huashu-chrome mcp`写入。下面的插件方式在Windows 11桌面端实测可用：在 `~/.gemini/config/plugins/huashu-chrome/` 下新建两个文件即可：
 
 `plugin.json`：
 ```json
