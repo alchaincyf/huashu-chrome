@@ -171,6 +171,31 @@ npx huashu-chrome install
 
 Windows若无法解析`npx`，可按本机安装方式改用`npx.cmd`。这是手动配置说明，不表示`install`已支持OpenCode自动安装。
 
+**Antigravity 桌面端手动配置（插件方式）**：Antigravity 桌面端通过 `~/.gemini/config/plugins/` 目录加载本地 MCP 插件，不直接读取散装 `mcp_config.json`。在 `~/.gemini/config/plugins/huashu-chrome/` 下新建两个文件即可：
+
+`plugin.json`：
+```json
+{
+  "name": "huashu-chrome",
+  "version": "1.0.0",
+  "description": "让 Antigravity 通过 MCP 控制本机 Chrome 浏览器（带着全部登录态）"
+}
+```
+
+`mcp_config.json`：
+```json
+{
+  "mcpServers": {
+    "huashu-chrome": {
+      "command": "npx",
+      "args": ["-y", "huashu-chrome", "mcp"]
+    }
+  }
+}
+```
+
+保存后在 Antigravity 左侧边栏「插件」→「已安装」→「MCP 服务器」刷新（或重启客户端）即可看到 `huashu-chrome` 亮绿灯上线。
+
 已知客户端的Windows / macOS / Linux配置路径按`src/agents.json`匹配。装完验证：
 
 ```bash
