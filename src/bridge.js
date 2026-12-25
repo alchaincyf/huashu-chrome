@@ -255,6 +255,7 @@ export function startBridge({ port = DEFAULT_PORT, token = newToken(), writeInfo
           + `命令路由到：${extLabel(primary())}`);
       }
       send(ws, { type: 'welcome', bridge: VERSION, v: PROTOCOL });
+      send(ws, { type: 'event', event: 'sessions', live: liveSessions() });
       broadcast({ type: 'event', event: 'extension_online' });
       flushWaiting();
       return;
@@ -276,6 +277,7 @@ export function startBridge({ port = DEFAULT_PORT, token = newToken(), writeInfo
       // 行为和以前一样（桥一重启就丢槽），但至少不会串到别人的槽上。
       ws.sid = msg.sessionId || `conn:${ws.connId}`;
       log(`agent 已连接：${ws.label || ws.client}（${ws.client}，会话 ${ws.sid}）`);
+      for (const e of liveExtensions()) send(e, { type: 'event', event: 'sessions', live: liveSessions() });
       const ext = primary();
       send(ws, {
         type: 'welcome', bridge: VERSION, v: PROTOCOL,

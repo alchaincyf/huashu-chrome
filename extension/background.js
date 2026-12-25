@@ -9,6 +9,7 @@
 // 漂移记录和 iframe 快照在 storage.session，连接状态由 offscreen 维护。
 
 import * as cdp from './cdp.js';
+import { createAgentGroups } from './agent-groups.js';
 import { compat, compatNote } from './compat.js';
 import { matchChallenge, hostOf, hostMatches, L2_ORIGINS_SEED } from './risk.js';
 import { CRED_URL, redactCreds } from './redact.js';
@@ -317,6 +318,7 @@ async function onMessage(msg) {
     // 变化已经发生过了）。storage 里的名单永远是最新写入，信它。
     const marked = tabId || data?.tabId;
     if (marked) void syncMark(marked, { sid: msg.sid, act: actText(msg.cmd, msg.params) });
+    void syncAgentGroups();
     // 教练搭在回执尾部。await 的代价是一次 storage 读写（约 1ms），
     // 相比它要省下的 6 秒模型回合可以忽略
     const tip = (await coachNote(msg.sid, msg.cmd)) + (await pagingNote(msg.sid, msg.cmd, msg.params)) + (await multiLineNote(msg.sid, msg.tabId, msg.cmd, tabId));
@@ -441,7 +443,7 @@ function onBridgeEvent(msg) {
   if (msg.event !== 'sessions') return;
   // 先落盘再重算：resyncMarks 里的 ownersOfTab 读的就是 storage 名单
   void pruneNetHook(msg.live);
-  return noteSession(null, null, msg.live).then(() => resyncMarks());
+  return noteSession(null, null, msg.live).then(() => Promise.all([resyncMarks(), syncAgentGroups()]));
 }
 
 const err = (code, message) => Object.assign(new Error(message), { code });
@@ -676,9 +678,6 @@ async function syncMark(tabId, { act, sid, plan } = {}) {
     // 侧栏不受「控制标记」开关管：那个开关是为录屏时页面上别多一圈边框，侧栏不在画面里
     void notePanel(tabId, msg);
     if (!(await markEnabled())) return;
-    // 标签组跟着同一份归属关系走，但不挤在这条 await 链上：
-    // 组画不上（用户正在拖标签页、旧 Chrome 没有 API）不该拖累页内标记。
-    void syncGroup(tabId, owners);
     await noteMarked(tabId, owners.length > 0);
     if (await postMark(tabId, msg)) return;
     // 没人接消息 = 页面里没有 mark.js。既然这页也没有主，就别为了摘一个
@@ -729,72 +728,16 @@ async function noteMarked(tabId, on) {
   });
 }
 
-// ---------- 标签组 ----------
-//
-// 标签栏是后台干活时用户唯一一直看得见的地方，而标题前缀有个盲区：
-// 标签页一多，Chrome 把标题压缩到只剩 favicon，前缀就没了——恰恰是
-// 开一堆标签页的重度用户最需要这个信号。标签组的彩色胶囊不受压缩影响，
-// 组色与页内标记同源（identity.js），两处信号互相印证。
-//
-// 两条铁律，都朝「宁可不画，绝不误伤」那一侧偏：
-// 1. **绝不碰用户自己的组。** tab 已经在组里而那个组不是我们建的，就当没看见。
-// 2. **只动确认还是我们的组。** groupId 记在 storage.local（跨扩展重载不丢），
-//    代价是浏览器重启后这个 id 可能被发给别的组。所以动手前先验指纹：
-//    组标题必须还是我们写上去的那个 emoji。用户改过组名？那它已经是
-//    用户的组了，按铁律 1 处理。指纹会放过「用户恰好建了个同 emoji 的组」，
-//    但那种碰撞的后果只是多染一个组，比拆错用户的组轻得多。
-const groupKey = (sid) => `agentGroup:${sid}`;
-
-// 组名是品牌字不是彩色圆点 emoji（花叔定的：色块图标丑）。它同时是「这个组
-// 是我们建的」的指纹。旧版组名用过身份 emoji，验指纹时兼容一阵子——
-// 不兼容的话，升级前建的组会因为指纹对不上而永远摘不掉。
-const GROUP_TITLE = '花叔';
-const groupTitleOk = (title, sid) => title === GROUP_TITLE || title === identityOf(sid).emoji;
-
-async function syncGroup(tabId, owners) {
-  try {
-    if (!chrome.tabGroups) return;   // 旧 Chrome 没有这个 API
-    const tab = await chrome.tabs.get(tabId);
-    const all = await chrome.storage.local.get(null);
-    const ours = new Map(Object.entries(all)
-      .filter(([k]) => k.startsWith('agentGroup:'))
-      .map(([k, v]) => [k.slice('agentGroup:'.length), v]));
-
-    // 这一页没有主：还挂在我们的组里就摘出来。组空了 Chrome 会自己解散它。
-    if (!owners.length) {
-      if (tab.groupId === -1) return;
-      for (const [sid, gid] of ours) {
-        if (gid !== tab.groupId) continue;
-        const g = await chrome.tabGroups.get(gid).catch(() => null);
-        if (g && groupTitleOk(g.title, sid)) await chrome.tabs.ungroup(tabId);
-        return;
-      }
-      return;
-    }
-
-    // 多主时跟第一个——组只有一个，双色条纹画不进标签栏；页内边框负责说清「有两个主」
-    const o = owners[0];
-    const stored = ours.get(o.sid);
-    if (tab.groupId !== -1) {
-      if (tab.groupId === stored) return;                         // 已经在对的组里
-      if (![...ours.values()].includes(tab.groupId)) return;      // 用户的组，不碰
-    }
-    // 旧组还在、还像我们的、且在同一个窗口 → 归队；否则新建。
-    // 跨窗口不归队：group({groupId}) 会把标签页搬进另一个窗口，比不显著更糟。
-    let gid = null;
-    if (stored !== undefined) {
-      const g = await chrome.tabGroups.get(stored).catch(() => null);
-      if (g && g.windowId === tab.windowId && groupTitleOk(g.title, o.sid)) gid = stored;
-    }
-    if (gid !== null) {
-      await chrome.tabs.group({ tabIds: tabId, groupId: gid });
-    } else {
-      gid = await chrome.tabs.group({ tabIds: tabId });
-      await chrome.tabGroups.update(gid, { title: GROUP_TITLE, color: o.group });
-      await chrome.storage.local.set({ [groupKey(o.sid)]: gid });
-    }
-  } catch { /* 标签页正被拖动/已关、API 不可用——都不是命令的错 */ }
-}
+// 标签组独立于页内标记开关，按在线会话串行归组。
+const syncAgentGroups = createAgentGroups(chrome, async () => {
+  const [all, session, tabs] = await Promise.all([
+    chrome.storage.local.get(null), chrome.storage.session.get(null), chrome.tabs.query({}),
+  ]);
+  const live = new Set(session[LIVE_SIDS] || []);
+  const owners = new Map(tabs.map((tab) => [tab.id, sidsOnTab(all, tab.id)
+    .filter((sid) => live.has(sid)).map((sid) => identityOf(sid, session[sidClientKey(sid)]))]));
+  return { live, owners };
+});
 
 // 会话名单变了（有人下线），所有可能带着标记的标签页都得重算一遍。
 // 不能只看「还活着的会话占的页」——恰恰是**刚死掉那个**占的页需要被摘。
@@ -2749,6 +2692,7 @@ cdp.reapOrphans();
 // 没连上就先把 offscreen 扶起来，还不行就自己顶上——这是「装完就自动连上、
 // 永远不需要用户手点」的最后一道保险，所以判据必须是连通性本身。
 chrome.alarms?.onAlarm.addListener(async () => {
+  void syncAgentGroups();
   await ensureOffscreen();
   if (await connected()) return setBadge(true);
   // 先让 offscreen 那条腿尽力——kick 会等它把五个端口探完再回话。
@@ -2784,6 +2728,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   if (gone.length) await chrome.storage.session.remove(gone);
   await noteMarked(tabId, false);
   emit('tab_closed', { tabId });
+  void syncAgentGroups();
 });
 
 // 页面自己跳走了（agent 点了个链接、站点自动重定向），页面里的 mark.js
@@ -2895,8 +2840,7 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
       if (await markEnabled()) await resyncMarks();
       else {
         const { [MARKED_TABS]: list = [] } = await chrome.storage.session.get(MARKED_TABS);
-        // 组和页内标记同开同关：开关拨到关，两种痕迹都得立刻消失
-        for (const tabId of list) { await postMark(tabId, { __hcMark: 'clear' }); await syncGroup(tabId, []); }
+        for (const tabId of list) await postMark(tabId, { __hcMark: 'clear' });
         await chrome.storage.session.set({ [MARKED_TABS]: [] });
       }
       sendResponse({ ok: true });

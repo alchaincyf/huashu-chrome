@@ -497,3 +497,39 @@ test('扩展和桥的版本号必须同步', () => {
   assert.equal(EXT_VERSION, VERSION,
     `extension/manifest.json 是 ${EXT_VERSION}，package.json 是 ${VERSION}，发版时两处要一起改`);
 });
+
+test('分组名单在连接和最后一条连接退出时推送；扩展重连立即收到当前名单', async () => {
+  const sid = 'group-roster-shared';
+  let ext, a1, a2;
+  const roster = (predicate) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { ext.off('message', on); reject(new Error('session roster timeout')); }, 3000);
+    function on(raw) {
+      const msg = JSON.parse(raw.toString());
+      if (msg.event !== 'sessions' || !predicate(msg.live)) return;
+      clearTimeout(timer); ext.off('message', on); resolve(msg.live);
+    }
+    ext.on('message', on);
+  });
+  const connectExtension = async () => {
+    ext = open({ origin: 'chrome-extension://group-roster' });
+    const snapshot = roster(() => true);
+    ext.on('open', () => ext.send(JSON.stringify({ type: 'hello', role: 'extension', extId: 'group-roster', instanceId: 'group-roster', v: 1 })));
+    return snapshot;
+  };
+  try {
+    await connectExtension();
+    let next = roster((live) => live.includes(sid));
+    a1 = await helloAgent('codex', sid); await next;
+    next = roster((live) => live.includes(sid));
+    a2 = await helloAgent('codex', sid);
+    assert.equal((await next).filter((s) => s === sid).length, 1);
+    next = roster((live) => live.includes(sid));
+    a1.close(); await next;
+    const closed = new Promise((resolve) => ext.once('close', resolve)); ext.close(); await closed;
+    assert.ok((await connectExtension()).includes(sid));
+    next = roster((live) => !live.includes(sid));
+    a2.close(); await next;
+  } finally {
+    ext?.close(); a1?.close(); a2?.close();
+  }
+});
