@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { HOME } from './paths.js';
 import { VERSION } from './version.js';
 import { validateScript } from '../../extension/script.js';
+import { ClaudeMemClient, deriveProjectName } from './claude-mem.js';
 
 const SEED_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', '经验');
 // 环境变量仅供测试隔离用
@@ -272,4 +273,90 @@ export function saveLearnings(domain, content) {
     + (warns.length
       ? `\n⚠️ 剧本体检没过：${warns.join('；')}。照存了（经验不阻塞），但这样的剧本下个会话直接跑会失败——修好再 save 一次。`
       : '');
+}
+
+// ---------- 可选 Claude-Mem 跨会话记忆桥（默认严格关闭，需显式开启） ----------
+
+export function isClaudeMemEnabled(options = {}) {
+  const cfg = options?.claudeMem && typeof options.claudeMem === 'object' ? options.claudeMem : options;
+  if (cfg?.enabled === false) return false;
+  if (cfg?.enabled === true) return true;
+  return process.env.HUASHU_CHROME_CLAUDE_MEM === '1';
+}
+
+function buildMemoryClient(options = {}, { allowSave = false } = {}) {
+  const cfg = options?.claudeMem && typeof options.claudeMem === 'object' ? options.claudeMem : options;
+  const project = cfg.project !== undefined ? cfg.project : deriveProjectName(cfg.cwd || process.cwd());
+  return new ClaudeMemClient({
+    workerUrl: cfg.workerUrl,
+    token: cfg.token,
+    allowRemote: Boolean(cfg.allowRemote),
+    timeoutMs: cfg.timeoutMs,
+    project,
+    allowSave,
+  });
+}
+
+export async function getLearningsWithMemory(domain, options = {}) {
+  const base = getLearnings(domain);
+  if (!domain || !isClaudeMemEnabled(options)) return base;
+  const key = resolveKey(domain);
+  if (!key) return base;
+
+  try {
+    const client = buildMemoryClient(options, { allowSave: false });
+    const limit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 5;
+    const searchRes = await client.search({ query: key, type: 'observations', limit });
+    if (!searchRes.ok || !searchRes.observations.length) return base;
+
+    const ids = searchRes.observations
+      .map((o) => o?.id ?? o?.observation_id)
+      .filter((id) => id !== undefined && id !== null);
+    let items = searchRes.observations;
+    if (ids.length > 0) {
+      const batchRes = await client.getObservations(ids);
+      if (batchRes.ok && batchRes.observations.length > 0) {
+        items = batchRes.observations;
+      }
+    }
+
+    const lines = items.slice(0, limit).map((item) => {
+      const title = String(item.title || item.type || 'observation').trim();
+      const text = String(item.text || item.narrative || item.facts || '').trim().replace(/\s+/g, ' ').slice(0, 240);
+      return text ? `- **${title}**: ${text}` : `- **${title}**`;
+    });
+    if (!lines.length) return base;
+    return `${base}\n\n## 跨会话记忆（Claude-Mem · ${key}）\n\n${lines.join('\n')}`;
+  } catch {
+    // 经验不阻塞：Claude-Mem 不可达或配置无效时静默降级为本地经验
+    return base;
+  }
+}
+
+export async function saveLearningsWithMemory(domain, content, options = {}) {
+  const localResult = saveLearnings(domain, content);
+  if (!isClaudeMemEnabled(options)) return localResult;
+  const cfg = options?.claudeMem && typeof options.claudeMem === 'object' ? options.claudeMem : options;
+  if (cfg?.allowSave !== true) return localResult;
+
+  const key = resolveKey(domain);
+  const body = cleanNote(String(content || '').trim());
+  if (!key || !body) return localResult;
+
+  try {
+    const client = buildMemoryClient(options, { allowSave: true });
+    const saveRes = await client.saveMemory({
+      title: `huashu-chrome learnings: ${key}`,
+      type: 'discovery',
+      text: body,
+      metadata: { domain: key, source: 'huashu-chrome' },
+      allowSave: true,
+    });
+    if (saveRes.ok && saveRes.saved) {
+      return `${localResult}\n[Claude-Mem] 已同步到跨会话记忆（project=${client.project}）。`;
+    }
+    return localResult;
+  } catch {
+    return localResult;
+  }
 }
