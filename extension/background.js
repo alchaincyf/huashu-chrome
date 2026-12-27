@@ -678,7 +678,7 @@ async function syncMark(tabId, { act, sid, plan } = {}) {
     if (!(await markEnabled())) return;
     // 标签组跟着同一份归属关系走，但不挤在这条 await 链上：
     // 组画不上（用户正在拖标签页、旧 Chrome 没有 API）不该拖累页内标记。
-    void syncGroup(tabId, owners);
+    void syncGroup(tabId);
     await noteMarked(tabId, owners.length > 0);
     if (await postMark(tabId, msg)) return;
     // 没人接消息 = 页面里没有 mark.js。既然这页也没有主，就别为了摘一个
@@ -751,47 +751,51 @@ const groupKey = (sid) => `agentGroup:${sid}`;
 const GROUP_TITLE = '花叔';
 const groupTitleOk = (title, sid) => title === GROUP_TITLE || title === identityOf(sid).emoji;
 
-async function syncGroup(tabId, owners) {
+// 排队执行：同一会话并发操作几页时，每一页都会看到「还没有组」，各建一个。
+// 归属在轮到时现查，不用入队那一刻的——排队期间会话可能已经退出、开关可能已经关了。
+let groupQueue = Promise.resolve();
+const syncGroup = (tabId) => (groupQueue = groupQueue.then(() => regroup(tabId)));
+
+async function regroup(tabId) {
   try {
     if (!chrome.tabGroups) return;   // 旧 Chrome 没有这个 API
+    const owners = (await markEnabled()) ? await ownersOfTab(tabId) : [];
     const tab = await chrome.tabs.get(tabId);
     const all = await chrome.storage.local.get(null);
+    // 组 id → 会话。一个会话在每个窗口各有一个组，全都要记：只记最后一个，
+    // 前面那些在会话退出后就没人认得，会一直留在标签栏上。旧版存的是单个 id，照样认。
     const ours = new Map(Object.entries(all)
       .filter(([k]) => k.startsWith('agentGroup:'))
-      .map(([k, v]) => [k.slice('agentGroup:'.length), v]));
+      .flatMap(([k, v]) => [v].flat().map((gid) => [gid, k.slice('agentGroup:'.length)])));
 
     // 这一页没有主：还挂在我们的组里就摘出来。组空了 Chrome 会自己解散它。
     if (!owners.length) {
-      if (tab.groupId === -1) return;
-      for (const [sid, gid] of ours) {
-        if (gid !== tab.groupId) continue;
-        const g = await chrome.tabGroups.get(gid).catch(() => null);
-        if (g && groupTitleOk(g.title, sid)) await chrome.tabs.ungroup(tabId);
-        return;
-      }
+      const sid = ours.get(tab.groupId);
+      if (sid === undefined) return;
+      const g = await chrome.tabGroups.get(tab.groupId).catch(() => null);
+      if (g && groupTitleOk(g.title, sid)) await chrome.tabs.ungroup(tabId);
       return;
     }
 
     // 多主时跟第一个——组只有一个，双色条纹画不进标签栏；页内边框负责说清「有两个主」
     const o = owners[0];
-    const stored = ours.get(o.sid);
     if (tab.groupId !== -1) {
-      if (tab.groupId === stored) return;                         // 已经在对的组里
-      if (![...ours.values()].includes(tab.groupId)) return;      // 用户的组，不碰
+      if (ours.get(tab.groupId) === o.sid) return;   // 已经在对的组里
+      if (!ours.has(tab.groupId)) return;            // 用户的组，不碰
     }
     // 旧组还在、还像我们的、且在同一个窗口 → 归队；否则新建。
     // 跨窗口不归队：group({groupId}) 会把标签页搬进另一个窗口，比不显著更糟。
-    let gid = null;
-    if (stored !== undefined) {
-      const g = await chrome.tabGroups.get(stored).catch(() => null);
-      if (g && g.windowId === tab.windowId && groupTitleOk(g.title, o.sid)) gid = stored;
-    }
-    if (gid !== null) {
-      await chrome.tabs.group({ tabIds: tabId, groupId: gid });
+    const mine = (await Promise.all([...ours].filter(([, sid]) => sid === o.sid)
+      .map(([gid]) => chrome.tabGroups.get(gid).catch(() => null))))
+      .filter((g) => g && groupTitleOk(g.title, o.sid));
+    const here = mine.find((g) => g.windowId === tab.windowId);
+    if (here) {
+      await chrome.tabs.group({ tabIds: tabId, groupId: here.id });
     } else {
-      gid = await chrome.tabs.group({ tabIds: tabId });
+      // windowId 必须写明：不写时 Chrome 把组建在「当前窗口」，标签页会跟着被搬过去
+      const gid = await chrome.tabs.group({ tabIds: tabId, createProperties: { windowId: tab.windowId } });
       await chrome.tabGroups.update(gid, { title: GROUP_TITLE, color: o.group });
-      await chrome.storage.local.set({ [groupKey(o.sid)]: gid });
+      await chrome.storage.local.set({ [groupKey(o.sid)]: [...mine.map((g) => g.id), gid] });
     }
   } catch { /* 标签页正被拖动/已关、API 不可用——都不是命令的错 */ }
 }
@@ -2896,7 +2900,7 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
       else {
         const { [MARKED_TABS]: list = [] } = await chrome.storage.session.get(MARKED_TABS);
         // 组和页内标记同开同关：开关拨到关，两种痕迹都得立刻消失
-        for (const tabId of list) { await postMark(tabId, { __hcMark: 'clear' }); await syncGroup(tabId, []); }
+        for (const tabId of list) { await postMark(tabId, { __hcMark: 'clear' }); await syncGroup(tabId); }
         await chrome.storage.session.set({ [MARKED_TABS]: [] });
       }
       sendResponse({ ok: true });
