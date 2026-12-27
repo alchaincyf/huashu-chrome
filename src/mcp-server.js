@@ -12,6 +12,7 @@ import { resolveHost } from './lib/host.js';
 import { flatCount } from '../extension/script.js';
 import { getLearnings, saveLearnings, saveDraft, adoptDraft } from './lib/learnings.js';
 import { audit } from './lib/paths.js';
+import { checkSavePath } from './lib/save-path.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { VERSION } from './lib/version.js';
@@ -572,6 +573,9 @@ export async function startMcpServer({ client = 'unknown' } = {}) {
         audit({ ev: 'cmd', id: `local:${Date.now()}`, cmd: 'learnings', client: bridge.client, sid: bridge.sessionId, params: { domain: args.domain, save: args.save != null ? `<${String(args.save).length}字>` : undefined, adopt: args.adopt } });
         return { content: [{ type: 'text', text }] };
       }
+
+      // 先查再干活：等文件下完才说不能存，页面那边已经点过、请求已经发过了
+      if (args.savePath) checkSavePath(args.savePath);
 
       if (!bridge.ws) await bridge.connect();
 

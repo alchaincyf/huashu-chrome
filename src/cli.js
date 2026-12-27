@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readBridgeInfo, DEFAULT_PORT, HOME, AUDIT_FILE, LOG_FILE } from './lib/paths.js';
 import { VERSION } from './lib/version.js';
+import { checkSavePath } from './lib/save-path.js';
 import { compat, compatNote } from '../extension/compat.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -58,6 +59,7 @@ switch (cmd) {
       delete params.path;
     }
     try {
+      if (params.savePath) checkSavePath(params.savePath);
       const data = await c.call(argv[1], params, { tabId: params.tabId });
       // download 走浏览器原生下载，文件先落在 Chrome 的下载目录，再挪到 savePath。
       // 不做这一步，CLI 路径的 savePath 会被静默忽略——工具报成功，文件却不在承诺的位置。
